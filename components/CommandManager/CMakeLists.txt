@@ -1,3 +1,8 @@
+set(cmd_requires ProjectConfig nlohmann-json CameraManager OpenIrisTasks wifiManager Helpers LEDManager Monitoring esp_timer esp_driver_tsens)
+if ("$ENV{IDF_TARGET}" STREQUAL "esp32s3")
+  list(APPEND cmd_requires usb_device_uvc)
+endif()
+
 idf_component_register(
   SRCS 
     "CommandManager/CommandManager.cpp"
@@ -13,5 +18,5 @@ idf_component_register(
   INCLUDE_DIRS
      "CommandManager"
      "CommandManager/commands"
-  REQUIRES ProjectConfig nlohmann-json CameraManager OpenIrisTasks wifiManager Helpers LEDManager Monitoring
+  REQUIRES ${cmd_requires}
 )

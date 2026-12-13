@@ -16,6 +16,17 @@
 
 #define OV5640_XCLK_FREQ_HZ CONFIG_CAMERA_WIFI_XCLK_FREQ
 
+// Live sensor tuning (the `sensor_reg` / `set_xclk` commands). The driver
+// rewrites the clock registers whenever the frame size is set, which happens
+// at every stream start, so overrides are kept and re-applied after it.
+// `reg` uses the driver's encoding: bit 8 set = sensor bank, clear = DSP bank.
+int cameraSetRegOverride(int reg, int mask, int value);
+int cameraSetXclkOverride(int mhz);
+// Sensor PLL, as the driver's set_pll takes it (OV5640/OV3660 only).
+int cameraSetPllOverride(const int (&pll)[8]);
+void cameraClearOverrides();
+void cameraReapplyOverrides();
+
 class CameraManager
 {
    private:

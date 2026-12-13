@@ -30,3 +30,8 @@ CommandResult getBatteryStatusCommand(std::shared_ptr<DependencyRegistry> regist
 
 // General info
 CommandResult getInfoCommand(std::shared_ptr<DependencyRegistry> registry);
+CommandResult getUvcStatsCommand();
+CommandResult sensorRegCommand(const nlohmann::json& json);
+CommandResult setXclkCommand(const nlohmann::json& json);
+CommandResult setPllCommand(const nlohmann::json& json);
+CommandResult rebootBootloaderCommand();

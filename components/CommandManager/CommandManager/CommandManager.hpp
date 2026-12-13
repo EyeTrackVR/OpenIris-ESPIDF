@@ -49,6 +49,11 @@ enum class CommandType
     GET_LED_CURRENT,
     GET_BATTERY_STATUS,
     GET_WHO_AM_I,
+    GET_UVC_STATS,
+    SENSOR_REG,
+    SET_XCLK,
+    SET_PLL,
+    REBOOT_BOOTLOADER,
 };
 
 class CommandManager

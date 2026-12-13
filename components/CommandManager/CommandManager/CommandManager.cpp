@@ -28,6 +28,11 @@ std::unordered_map<std::string, CommandType> commandTypeMap = {
     {"get_led_current", CommandType::GET_LED_CURRENT},
     {"get_battery_status", CommandType::GET_BATTERY_STATUS},
     {"get_who_am_i", CommandType::GET_WHO_AM_I},
+    {"get_uvc_stats", CommandType::GET_UVC_STATS},
+    {"sensor_reg", CommandType::SENSOR_REG},
+    {"set_xclk", CommandType::SET_XCLK},
+    {"set_pll", CommandType::SET_PLL},
+    {"reboot_bootloader", CommandType::REBOOT_BOOTLOADER},
 };
 
 std::function<CommandResult()> CommandManager::createCommand(const CommandType type, const nlohmann::json& json) const
@@ -86,6 +91,16 @@ std::function<CommandResult()> CommandManager::createCommand(const CommandType t
         return [this] { return getBatteryStatusCommand(this->registry); };
     case CommandType::GET_WHO_AM_I:
         return [this] { return getInfoCommand(this->registry); };
+    case CommandType::GET_UVC_STATS:
+        return [] { return getUvcStatsCommand(); };
+    case CommandType::SENSOR_REG:
+        return [json] { return sensorRegCommand(json); };
+    case CommandType::SET_XCLK:
+        return [json] { return setXclkCommand(json); };
+    case CommandType::SET_PLL:
+        return [json] { return setPllCommand(json); };
+    case CommandType::REBOOT_BOOTLOADER:
+        return [] { return rebootBootloaderCommand(); };
     default:
         return nullptr;
     }

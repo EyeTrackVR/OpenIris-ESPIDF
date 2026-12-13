@@ -88,6 +88,25 @@ esp_err_t uvc_device_config(int index, uvc_device_config_t *config);
 esp_err_t uvc_device_init(void);
 
 /**
+ * @brief Streaming statistics, for diagnosing frame-rate drops.
+ */
+typedef struct {
+    uint32_t frames_sent;     /*!< frames handed to USB since boot */
+    uint32_t no_frame;        /*!< polls where the camera had no frame */
+    uint32_t fps_x10;         /*!< frames sent in the last full second, x10 */
+    uint32_t get_us_avg;      /*!< camera wait per frame, last second, average */
+    uint32_t get_us_max;      /*!< ... and worst */
+    uint32_t xfer_us_avg;     /*!< USB transfer time per frame, last second, average */
+    uint32_t xfer_us_max;     /*!< ... and worst */
+    uint32_t late_resets;     /*!< times the pacer fell behind and resynced */
+} uvc_stats_t;
+
+/**
+ * @brief Copy the current streaming statistics.
+ */
+void uvc_device_get_stats(uvc_stats_t *out);
+
+/**
  * @brief Deinitialize the UVC device
  * @note  This function is not implemented yet because tinyusb does not support deinitialization
  * @return ESP_OK on success

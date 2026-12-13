@@ -102,8 +102,26 @@ void HandleCDCSerialManagerTask(void* pvParameters)
                     buffer[idx - 1] = '\0';
                     const nlohmann::json result = commandManager->executeFromJson(std::string_view(reinterpret_cast<const char*>(buffer)));
                     const auto resultMessage = result.dump();
-                    tud_cdc_write(resultMessage.c_str(), resultMessage.length());
-                    tud_cdc_write_flush();
+                    // The CDC TX buffer is 256 bytes and tud_cdc_write only takes
+                    // what fits: write the rest as space frees up (longer replies
+                    // used to be cut off).
+                    const char* out = resultMessage.c_str();
+                    size_t left = resultMessage.length();
+                    int idle = 0;
+                    while (left > 0 && idle < 200)
+                    {
+                        const uint32_t n = tud_cdc_write(out, left);
+                        tud_cdc_write_flush();
+                        if (n == 0)
+                        {
+                            idle++;
+                            vTaskDelay(pdMS_TO_TICKS(1));
+                            continue;
+                        }
+                        idle = 0;
+                        out += n;
+                        left -= n;
+                    }
                     idx = 0;
                 }
             }
