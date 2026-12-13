@@ -36,6 +36,46 @@ typedef struct
 
 static uvc_device_t s_uvc_device;
 
+// Streaming statistics (see uvc_device_get_stats). Written only by the
+// video task; readers may see a slightly torn snapshot, which is fine for
+// diagnostics.
+static uvc_stats_t s_stats;
+static struct {
+    int64_t window_start_us;
+    uint32_t frames, get_us_sum, get_us_max, xfer_us_sum, xfer_us_max;
+} s_win;
+
+void uvc_device_get_stats(uvc_stats_t *out)
+{
+    if (out) {
+        *out = s_stats;
+    }
+}
+
+static void stats_frame_done(int64_t now_us, uint32_t get_us, uint32_t xfer_us)
+{
+    s_stats.frames_sent++;
+    s_win.frames++;
+    s_win.get_us_sum += get_us;
+    s_win.xfer_us_sum += xfer_us;
+    if (get_us > s_win.get_us_max) s_win.get_us_max = get_us;
+    if (xfer_us > s_win.xfer_us_max) s_win.xfer_us_max = xfer_us;
+    if (s_win.window_start_us == 0) {
+        s_win.window_start_us = now_us;
+    }
+    int64_t span = now_us - s_win.window_start_us;
+    if (span >= 1000000) {
+        uint32_t n = s_win.frames ? s_win.frames : 1;
+        s_stats.fps_x10 = (uint32_t)((int64_t)s_win.frames * 10000000 / span);
+        s_stats.get_us_avg = s_win.get_us_sum / n;
+        s_stats.get_us_max = s_win.get_us_max;
+        s_stats.xfer_us_avg = s_win.xfer_us_sum / n;
+        s_stats.xfer_us_max = s_win.xfer_us_max;
+        memset(&s_win, 0, sizeof(s_win));
+        s_win.window_start_us = now_us;
+    }
+}
+
 static void usb_phy_init(void)
 {
 #if !CONFIG_TINYUSB_RHPORT_HS
@@ -104,6 +144,8 @@ static void video_task(void *arg)
     uint8_t *uvc_buffer = s_uvc_device.user_config[0].uvc_buffer;
     uint32_t uvc_buffer_size = s_uvc_device.user_config[0].uvc_buffer_size;
     uvc_fb_t *pic = NULL;
+    uint32_t get_us = 0;
+    int64_t xfer_start_us = 0;
 
     while (1)
     {
@@ -138,18 +180,33 @@ static void video_task(void *arg)
             }
             ++frame_num;
             tx_busy = 0;
+            int64_t now_us = esp_timer_get_time();
+            stats_frame_done(now_us, get_us, (uint32_t)(now_us - xfer_start_us));
         }
 
-        start_ms += s_uvc_device.interval_ms[0];
-        ESP_LOGD(TAG, "frame %" PRIu32 " taking picture...", frame_num);
-        pic = s_uvc_device.user_config[0].fb_get_cb(s_uvc_device.user_config[0].cb_ctx);
-        if (pic)
+        // This is the only pacer (the camera callback no longer has its own
+        // 16.67 ms one, whose beat against this 16 ms one threw away slots).
+        // Fallen more than two frames behind: resync instead of firing a
+        // burst of back-to-back polls to catch up.
+        cur = get_time_millis();
+        if (cur - start_ms > 2 * s_uvc_device.interval_ms[0])
         {
-            ESP_LOGD(TAG, "Picture taken! Its size was: %zu bytes", pic->len);
+            start_ms = cur;
+            s_stats.late_resets++;
         }
         else
         {
-            ESP_LOGE(TAG, "Failed to capture picture");
+            start_ms += s_uvc_device.interval_ms[0];
+        }
+        int64_t get_start_us = esp_timer_get_time();
+        pic = s_uvc_device.user_config[0].fb_get_cb(s_uvc_device.user_config[0].cb_ctx);
+        get_us = (uint32_t)(esp_timer_get_time() - get_start_us);
+        if (!pic)
+        {
+            // Not an error: the camera just had no frame yet. Logging this
+            // at error level wrote a line to the console in the middle of
+            // the frame loop every time.
+            s_stats.no_frame++;
             continue;
         }
 
@@ -163,6 +220,7 @@ static void video_task(void *arg)
         memcpy(uvc_buffer, pic->buf, frame_len);
         s_uvc_device.user_config[0].fb_return_cb(pic, s_uvc_device.user_config[0].cb_ctx);
         tx_busy = 1;
+        xfer_start_us = esp_timer_get_time();
         tud_video_n_frame_xfer(0, 0, (void *)uvc_buffer, frame_len);
         ESP_LOGD(TAG, "frame %" PRIu32 " transfer start, size %" PRIu32, frame_num, frame_len);
     }

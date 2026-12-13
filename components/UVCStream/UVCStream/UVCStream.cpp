@@ -92,25 +92,12 @@ static uvc_fb_t* UVCStreamHelpers::camera_fb_get_cb(void* cb_ctx)
     // This was causing intermittent corruption/glitches because the pointer
     // to the underlying camera buffer was overwritten before TinyUSB returned it.
 
-    // --- Frame pacing BEFORE grabbing a new camera frame ---
-    static int64_t next_deadline_us = 0;                          // next permitted capture time
-    static int rem_acc = 0;                                       // fractional remainder accumulator
-    static const int target_fps = 60;                             // desired FPS
-    static const int64_t us_per_sec = 1000000;                    // 1e6 microseconds
-    static const int base_interval_us = us_per_sec / target_fps;  // 16666
-    static const int rem_us = us_per_sec % target_fps;            // 40 (distributed)
-
-    const int64_t now_us = esp_timer_get_time();
-    if (next_deadline_us == 0)
+    // Pacing is done once, in the UVC video task. A second pacer here
+    // (16.67 ms against the task's 16 ms) made every ~24th poll come back
+    // empty, which cost a whole frame slot each time.
+    if (s_frame_inflight)
     {
-        // First allowed capture immediately
-        next_deadline_us = now_us;
-    }
-
-    // If a frame is still being transmitted or we are too early, just signal no frame
-    if (s_frame_inflight || now_us < next_deadline_us)
-    {
-        return nullptr;  // host will poll again
+        return nullptr;
     }
 
     // Acquire a fresh frame only when allowed and no frame in flight
@@ -136,17 +123,6 @@ static uvc_fb_t* UVCStreamHelpers::camera_fb_get_cb(void* cb_ctx)
         s_fb.cam_fb_p = nullptr;
         return nullptr;
     }
-
-    // Schedule next frame time (distribute remainder for exact long‑term 60.000 fps)
-    rem_acc += rem_us;
-    int extra_us = 0;
-    if (rem_acc >= target_fps)
-    {
-        rem_acc -= target_fps;
-        extra_us = 1;
-    }
-    const int64_t candidate_next = next_deadline_us + base_interval_us + extra_us;
-    next_deadline_us = (candidate_next < now_us) ? now_us : candidate_next;
 
     s_frame_inflight = true;
     return &s_fb.uvc_fb;
